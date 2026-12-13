@@ -892,3 +892,75 @@ test("palette-ui merges SEARCH_HISTORY with recent history and selects newly arr
   assert.ok(historyCalls >= 2);
 });
 
+test("palette-ui shows unbound shortcut bar, opens chrome://extensions/shortcuts, and supports dismiss", async () => {
+  const ui = mountPalette({
+    data: {
+      activeTab: { id: 1, windowId: 100, groupId: -1, title: "Home", url: "https://example.com", active: true, currentWindow: true },
+      tabs: [{ id: 1, windowId: 100, groupId: -1, title: "Home", url: "https://example.com", active: true, currentWindow: true }],
+      tabGroups: [],
+      closedTabs: [],
+      quickLinks: [],
+      chromePages: [],
+      bookmarks: [],
+      history: [],
+      frecency: {},
+      themes: [],
+      themesPermission: false,
+      extensions: [],
+      downloads: [],
+      windows: [{ id: 100, focused: true, incognito: false, tabCount: 1, title: "Home" }],
+      commandShortcutBound: false,
+      commandShortcut: ""
+    }
+  });
+  await flush();
+
+  const bar = ui.container.querySelector(".qc-shortcut-bar");
+  assert.ok(bar);
+  assert.equal(bar.style.display, "flex");
+
+  const dismissBtn = ui.container.querySelector(".qc-shortcut-bar-dismiss");
+  assert.ok(dismissBtn);
+  dismissBtn.click();
+  assert.equal(bar.style.display, "none");
+
+  // Re-open with unbound shortcut and click Set Shortcut
+  const ui2 = mountPalette({
+    data: {
+      activeTab: { id: 1, windowId: 100, groupId: -1, title: "Home", url: "https://example.com", active: true, currentWindow: true },
+      tabs: [{ id: 1, windowId: 100, groupId: -1, title: "Home", url: "https://example.com", active: true, currentWindow: true }],
+      tabGroups: [],
+      closedTabs: [],
+      quickLinks: [],
+      chromePages: [],
+      bookmarks: [],
+      history: [],
+      frecency: {},
+      themes: [],
+      themesPermission: false,
+      extensions: [],
+      downloads: [],
+      windows: [{ id: 100, focused: true, incognito: false, tabCount: 1, title: "Home" }],
+      commandShortcutBound: false,
+      commandShortcut: ""
+    }
+  });
+  await flush();
+
+  const setBtn = ui2.container.querySelector(".qc-shortcut-bar-btn");
+  assert.ok(setBtn);
+  setBtn.click();
+  await flush();
+
+  assert.ok(
+    ui2.sentMessages.some(
+      (m) =>
+        m.type === "EXECUTE_ACTION" &&
+        m.payload &&
+        m.payload.action === "OPEN_URL" &&
+        m.payload.url === "chrome://extensions/shortcuts"
+    )
+  );
+  assert.equal(ui2.getClosedCount(), 1);
+});
+

@@ -155,6 +155,7 @@
     let windowPickerContext = null; // { tabId: number }
     let splitPickerContext = null; // { tabIds: number[], layoutId: string }
     let selectedGroupColor = "blue";
+    let shortcutNoticeDismissed = false;
 
     const chipsBar = document.createElement("div");
     chipsBar.className = "qc-chips";
@@ -179,6 +180,10 @@
       chipButtons.set(c.id, btn);
       chipsBar.appendChild(btn);
     }
+
+    const shortcutBar = document.createElement("div");
+    shortcutBar.className = "qc-shortcut-bar";
+    shortcutBar.style.display = "none";
 
     const colorBar = document.createElement("div");
     colorBar.className = "qc-color-bar";
@@ -263,7 +268,7 @@
 
     popover.append(popoverSearch, popoverList);
 
-    modal.append(searchRow, chipsBar, colorBar, splitBar, listEl, toastEl, liveRegion, footer, popover);
+    modal.append(searchRow, chipsBar, shortcutBar, colorBar, splitBar, listEl, toastEl, liveRegion, footer, popover);
     container.appendChild(backdrop);
 
     let data = {
@@ -1530,6 +1535,55 @@
       splitBar.appendChild(controls);
     }
 
+    function renderShortcutBar() {
+      const unbound = data.commandShortcutBound === false && !shortcutNoticeDismissed;
+      if (!unbound) {
+        shortcutBar.style.display = "none";
+        shortcutBar.textContent = "";
+        return;
+      }
+
+      shortcutBar.style.display = "flex";
+      shortcutBar.textContent = "";
+
+      const msg = document.createElement("span");
+      msg.className = "qc-shortcut-bar-label";
+      const shortcutHint = isMac ? "⌘⇧K" : "Ctrl+Shift+K";
+      msg.textContent = `Shortcut unassigned — assign ${shortcutHint} in Chrome Shortcuts to open via keyboard.`;
+
+      const actions = document.createElement("div");
+      actions.className = "qc-shortcut-bar-actions";
+
+      const fixBtn = document.createElement("button");
+      fixBtn.type = "button";
+      fixBtn.className = "qc-shortcut-bar-btn";
+      fixBtn.textContent = "Set Shortcut";
+      fixBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await sendRuntimeMessage({
+          type: "EXECUTE_ACTION",
+          payload: { action: "OPEN_URL", url: "chrome://extensions/shortcuts" }
+        });
+        closeWithMotion();
+      });
+
+      const dismissBtn = document.createElement("button");
+      dismissBtn.type = "button";
+      dismissBtn.className = "qc-shortcut-bar-dismiss";
+      dismissBtn.title = "Dismiss";
+      dismissBtn.setAttribute("aria-label", "Dismiss shortcut notice");
+      dismissBtn.textContent = "×";
+      dismissBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        shortcutNoticeDismissed = true;
+        renderShortcutBar();
+        input.focus();
+      });
+
+      actions.append(fixBtn, dismissBtn);
+      shortcutBar.append(msg, actions);
+    }
+
     function render(preserveId = null) {
       let prefixLabel = "";
       let activeMode = chipMode;
@@ -1537,6 +1591,7 @@
       let isGrouped = false;
       let modeCounts = {};
 
+      renderShortcutBar();
       renderColorBar();
       renderSplitBar();
 

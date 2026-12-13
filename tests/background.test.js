@@ -7,9 +7,11 @@ const vm = require("node:vm");
 function createChromeHarness(overrides = {}) {
   const listeners = {
     onActivated: [],
+    onUpdated: [],
     onRemoved: [],
     onInstalled: [],
     onCommand: [],
+    onActionClicked: [],
     onMessage: []
   };
 
@@ -31,6 +33,7 @@ function createChromeHarness(overrides = {}) {
     permissionsContains: [],
     scriptingExecuteScript: [],
     actionOpenPopup: 0,
+    actionSetPopup: [],
     storageSessionSet: [],
     storageLocalSet: []
   };
@@ -94,9 +97,16 @@ function createChromeHarness(overrides = {}) {
       onMessage: { addListener: (fn) => listeners.onMessage.push(fn) }
     },
     commands: {
-      onCommand: { addListener: (fn) => listeners.onCommand.push(fn) }
+      onCommand: { addListener: (fn) => listeners.onCommand.push(fn) },
+      getAll: overrides.commandsGetAll
+        ? overrides.commandsGetAll
+        : async () => [{ name: "toggle-palette", shortcut: "⌘⇧K" }]
     },
     action: {
+      onClicked: { addListener: (fn) => listeners.onActionClicked.push(fn) },
+      setPopup: async (opts) => {
+        calls.actionSetPopup.push(opts);
+      },
       openPopup: async () => {
         calls.actionOpenPopup += 1;
       }
@@ -150,6 +160,7 @@ function createChromeHarness(overrides = {}) {
     },
     tabs: {
       onActivated: { addListener: (fn) => listeners.onActivated.push(fn) },
+      onUpdated: { addListener: (fn) => listeners.onUpdated.push(fn) },
       onRemoved: { addListener: (fn) => listeners.onRemoved.push(fn) },
       query: async (q = {}) => {
         let res = [...state.tabs];
@@ -957,4 +968,56 @@ test("EXECUTE_ACTION CREATE_TAB_GROUP creates a new group and puts the current t
   assert.equal(calls.tabGroupsUpdate.length, 1);
   assert.equal(calls.tabGroupsUpdate[0].props.title, "GitHub");
   assert.equal(calls.tabGroupsUpdate[0].props.color, "blue");
+});
+
+test("action.onClicked opens centered overlay on normal pages and popup fallback on restricted URLs", async () => {
+  let attempt = 0;
+  const normal = createChromeHarness({
+    onTabSendMessage: () => {
+      attempt += 1;
+      if (attempt === 1) throw new Error("Receiving end does not exist");
+      return { ok: true };
+    }
+  });
+  await normal.listeners.onActionClicked[0](normal.state.tabs[0]);
+  assert.equal(normal.calls.scriptingExecuteScript.length, 1);
+  assert.equal(normal.calls.tabsSendMessage.length, 2);
+  assert.equal(normal.calls.actionOpenPopup, 0);
+
+  const restricted = createChromeHarness({
+    tabs: [{ id: 1, windowId: 100, url: "chrome://newtab/", active: true }]
+  });
+  await restricted.listeners.onActionClicked[0](restricted.state.tabs[0]);
+  assert.equal(restricted.calls.actionOpenPopup, 1);
+  assert.deepEqual(plain(restricted.calls.actionSetPopup), [{ tabId: 1, popup: "popup.html" }]);
+  assert.equal(restricted.calls.tabsSendMessage.length, 0);
+});
+
+test("tabs.onUpdated syncs per-tab popup for restricted vs normal URLs", () => {
+  const { listeners, calls } = createChromeHarness();
+  listeners.onUpdated[0](7, { url: "chrome://extensions" }, { id: 7, url: "chrome://extensions" });
+  listeners.onUpdated[0](7, { url: "https://example.com" }, { id: 7, url: "https://example.com" });
+
+  assert.deepEqual(plain(calls.actionSetPopup), [
+    { tabId: 7, popup: "popup.html" },
+    { tabId: 7, popup: "" }
+  ]);
+});
+
+test("GET_PALETTE_DATA reports commandShortcutBound status from chrome.commands.getAll", async () => {
+  const unbound = createChromeHarness({
+    commandsGetAll: async () => [{ name: "toggle-palette", shortcut: "" }]
+  });
+  const resUnbound = await unbound.sendMessage({ type: "GET_PALETTE_DATA", query: "" });
+  assert.equal(resUnbound.ok, true);
+  assert.equal(resUnbound.data.commandShortcutBound, false);
+  assert.equal(resUnbound.data.commandShortcut, "");
+
+  const bound = createChromeHarness({
+    commandsGetAll: async () => [{ name: "toggle-palette", shortcut: "⌘⇧K" }]
+  });
+  const resBound = await bound.sendMessage({ type: "GET_PALETTE_DATA", query: "" });
+  assert.equal(resBound.ok, true);
+  assert.equal(resBound.data.commandShortcutBound, true);
+  assert.equal(resBound.data.commandShortcut, "⌘⇧K");
 });

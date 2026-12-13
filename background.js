@@ -216,7 +216,13 @@ chrome.tabs.onActivated.addListener(({ tabId }) => {
   mruTimestamps.set(tabId, Date.now());
   persistMru();
   if (chrome.tabs.get) {
-    chrome.tabs.get(tabId).then(recordTabSnapshot).catch(() => {});
+    chrome.tabs
+      .get(tabId)
+      .then((tab) => {
+        recordTabSnapshot(tab);
+        return syncActionPopupForTab(tab);
+      })
+      .catch(() => {});
   }
   maybeRunAutoIdleAction();
 });
@@ -225,6 +231,9 @@ if (chrome.tabs.onUpdated) {
   chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
     if (changeInfo.url || changeInfo.title || changeInfo.status === "complete") {
       recordTabSnapshot(tab);
+    }
+    if (changeInfo.url || changeInfo.status === "complete") {
+      syncActionPopupForTab(tab);
     }
   });
 }
@@ -253,12 +262,28 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   persistClosedTabs();
 });
 
+/** Syncs action popups across all open tabs so restricted pages open popup.html directly. */
+async function syncAllTabsActionPopup() {
+  if (!chrome.action?.setPopup || !chrome.tabs?.query) return;
+  const existingTabs = await chrome.tabs.query({}).catch(() => []);
+  for (const tab of existingTabs) {
+    syncActionPopupForTab(tab);
+  }
+}
+
 chrome.runtime.onInstalled.addListener(async () => {
   const stored = await chrome.storage.sync.get("quickLinks");
   if (!stored.quickLinks) {
     await chrome.storage.sync.set({ quickLinks: DEFAULT_QUICK_LINKS });
   }
+  await syncAllTabsActionPopup();
 });
+
+if (chrome.runtime.onStartup) {
+  chrome.runtime.onStartup.addListener(() => {
+    syncAllTabsActionPopup();
+  });
+}
 
 function isRestrictedUrl(url = "") {
   return (
@@ -276,40 +301,66 @@ function isRestrictedUrl(url = "") {
   );
 }
 
-chrome.commands.onCommand.addListener(async (command) => {
-  if (command !== "toggle-palette") return;
+/** Syncs the per-tab action popup so restricted tabs open popup.html directly while normal tabs trigger onClicked. */
+async function syncActionPopupForTab(tab) {
+  if (!chrome.action?.setPopup || !tab || tab.id == null) return;
+  const popup = isRestrictedUrl(tab.url) ? "popup.html" : "";
+  await chrome.action.setPopup({ tabId: tab.id, popup }).catch(() => {});
+}
 
-  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!activeTab || isRestrictedUrl(activeTab.url)) {
-    try {
-      await chrome.action.openPopup();
-    } catch {
-      // Older Chrome versions may not support openPopup() from all contexts.
+/** Falls back to the browser-action popup when a tab cannot host the injected overlay. */
+async function openPopupFallback(tab) {
+  try {
+    if (chrome.action?.setPopup && tab?.id != null) {
+      await chrome.action.setPopup({ tabId: tab.id, popup: "popup.html" });
     }
+    await chrome.action.openPopup();
+  } catch {
+    // Older Chrome versions or contexts may not support openPopup() programmatically.
+  }
+}
+
+/** Toggles the centered palette overlay on the target tab, or opens the popup fallback if restricted. */
+async function togglePaletteOnTab(tab) {
+  if (!tab || tab.id == null || isRestrictedUrl(tab.url)) {
+    await openPopupFallback(tab);
     return;
   }
 
   try {
-    const res = await chrome.tabs.sendMessage(activeTab.id, { type: "TOGGLE_PALETTE" });
+    const res = await chrome.tabs.sendMessage(tab.id, { type: "TOGGLE_PALETTE" });
     if (res && res.ok) return;
     throw new Error("Palette not initialized in tab");
   } catch {
     try {
       await chrome.scripting.executeScript({
-        target: { tabId: activeTab.id },
+        target: { tabId: tab.id },
         files: ["content.js"]
       });
-      const res = await chrome.tabs.sendMessage(activeTab.id, { type: "TOGGLE_PALETTE" });
+      const res = await chrome.tabs.sendMessage(tab.id, { type: "TOGGLE_PALETTE" });
       if (!res || !res.ok) throw new Error("Fallback to popup");
     } catch {
-      try {
-        await chrome.action.openPopup();
-      } catch {
-        // Ignore if popup cannot be opened programmatically.
-      }
+      await openPopupFallback(tab);
     }
   }
+}
+
+chrome.commands.onCommand.addListener(async (command) => {
+  if (command !== "toggle-palette") return;
+
+  const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  await togglePaletteOnTab(activeTab);
 });
+
+if (chrome.action?.onClicked) {
+  chrome.action.onClicked.addListener(async (tab) => {
+    const targetTab =
+      tab && tab.id != null
+        ? tab
+        : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
+    await togglePaletteOnTab(targetTab);
+  });
+}
 
 const DEFAULT_IDLE_TAB_MINUTES = 60;
 
@@ -498,10 +549,31 @@ async function getRecentDownloads() {
   }
 }
 
+/** Checks whether the toggle-palette keyboard command currently has a Chrome shortcut assigned. */
+async function getToggleShortcutStatus() {
+  if (!chrome.commands?.getAll) {
+    return { commandShortcutBound: true, commandShortcut: "" };
+  }
+  try {
+    const commands = await chrome.commands.getAll();
+    const toggleCmd = Array.isArray(commands) ? commands.find((c) => c.name === "toggle-palette") : null;
+    if (!toggleCmd) {
+      return { commandShortcutBound: true, commandShortcut: "" };
+    }
+    const shortcut = (toggleCmd.shortcut || "").trim();
+    return {
+      commandShortcutBound: shortcut.length > 0,
+      commandShortcut: shortcut
+    };
+  } catch {
+    return { commandShortcutBound: true, commandShortcut: "" };
+  }
+}
+
 async function getPaletteData(query = "") {
   await Promise.all([ensureMruLoaded(), ensureClosedTabsLoaded(), ensureArchivedTabsLoaded()]);
 
-  const [tabs, activeTabs, quickLinks, idleTabMinutes, idleTabAutoAction, verticalSidebar, bookmarks, historyItems, tabGroups, frecency, mgmtData, downloads, normalWindows] = await Promise.all([
+  const [tabs, activeTabs, quickLinks, idleTabMinutes, idleTabAutoAction, verticalSidebar, bookmarks, historyItems, tabGroups, frecency, mgmtData, downloads, normalWindows, shortcutStatus] = await Promise.all([
     chrome.tabs.query({}),
     chrome.tabs.query({ active: true, currentWindow: true }),
     getQuickLinks(),
@@ -514,7 +586,8 @@ async function getPaletteData(query = "") {
     getFrecency(),
     getManagementData(),
     getRecentDownloads(),
-    chrome.windows ? chrome.windows.getAll({ populate: false, windowTypes: ["normal"] }).catch(() => []) : Promise.resolve([])
+    chrome.windows ? chrome.windows.getAll({ populate: false, windowTypes: ["normal"] }).catch(() => []) : Promise.resolve([]),
+    getToggleShortcutStatus()
   ]);
 
   const { themesPermission, themes, extensions } = mgmtData;
@@ -619,7 +692,9 @@ async function getPaletteData(query = "") {
     themesPermission,
     extensions,
     downloads,
-    windows
+    windows,
+    commandShortcutBound: shortcutStatus.commandShortcutBound,
+    commandShortcut: shortcutStatus.commandShortcut
   };
 }
 

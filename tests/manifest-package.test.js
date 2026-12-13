@@ -80,7 +80,8 @@ test("manifest.json referenced extension entry files exist on disk and are non-e
   const manifest = readManifest();
 
   assertNonEmptyFile(manifest.background?.service_worker, "background.service_worker");
-  assertNonEmptyFile(manifest.action?.default_popup, "action.default_popup");
+  assert.equal(manifest.action?.default_popup, undefined, "action.default_popup must be omitted so clicking toolbar icon opens centered overlay on normal pages");
+  assertNonEmptyFile("popup.html", "popup.html fallback");
   assertNonEmptyFile(manifest.options_page, "options_page");
 
   assert.ok(

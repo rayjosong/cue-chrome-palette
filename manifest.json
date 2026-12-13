@@ -33,7 +33,6 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_popup": "popup.html",
     "default_title": "Open Command Palette (⌘⇧K)"
   },
   "options_page": "options.html",

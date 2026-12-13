@@ -139,6 +139,35 @@ saveBtn.addEventListener("click", async () => {
   }, 1800);
 });
 
+const shortcutBtn = document.getElementById("shortcut-btn");
+const shortcutStatus = document.getElementById("shortcut-status");
+
+async function refreshShortcutState() {
+  if (!shortcutStatus || !chrome.commands?.getAll) return;
+  try {
+    const commands = await chrome.commands.getAll();
+    const toggleCmd = Array.isArray(commands) ? commands.find((c) => c.name === "toggle-palette") : null;
+    const shortcut = (toggleCmd?.shortcut || "").trim();
+    if (shortcut) {
+      shortcutStatus.style.color = "";
+      shortcutStatus.textContent = `Active shortcut: ${shortcut}`;
+    } else {
+      shortcutStatus.style.color = "#fbbf24";
+      shortcutStatus.textContent = "Not assigned — click Open Chrome Shortcuts to set one.";
+    }
+  } catch {
+    shortcutStatus.textContent = "";
+  }
+}
+
+if (shortcutBtn) {
+  shortcutBtn.addEventListener("click", () => {
+    chrome.tabs.create({ url: "chrome://extensions/shortcuts" });
+  });
+}
+
+refreshShortcutState();
+
 // Chrome theme switching & extension management is opt-in: `management` is an optional permission.
 // The request must run synchronously inside this click handler — awaiting
 // anything first would lose the user gesture and Chrome would reject it,
