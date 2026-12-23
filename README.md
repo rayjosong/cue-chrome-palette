@@ -86,17 +86,22 @@ See **[Favourite Use Cases](docs/FAVOURITE_USECASES.md)** for everyday power wor
 
 - **No account, no sign-in, no analytics.** Cue runs entirely on your device — tabs, bookmarks, and history never leave Chrome.
 - **No third-party integrations, by design.** No Notion, Figma, Google Docs, or any other service is connected. Browsing data stays in the browser.
-- **Minimal permissions.** The extension asks only for what the palette needs (tabs, bookmarks, history, storage). Chrome theme switching (`/t`) is opt-in: it needs the `management` permission, which can also enable or disable other extensions, so it is requested only when you enable theme switching in Options — everything else works without it.
+- **Minimal permissions.** The extension asks only for what the palette needs: tabs and tab groups to switch and organise, sessions for recently closed tabs, bookmarks and history to search, storage for your settings and bangs, scripting with activeTab to show the palette on the current page, and downloads for exporting tab lists. Chrome theme switching (`/t`) is opt-in: it needs the `management` permission, which can also enable or disable other extensions, so it is requested only when you enable theme switching in Options — everything else works without it.
 
 ---
 
 ## Install
 
+**[Install Cue from the Chrome Web Store](https://chromewebstore.google.com/detail/mpkemhehjnialjnjjckpgkkefljdiogm)** — one click, auto-updates.
+
+Then press **`⌘ + Shift + K`** (or **`Ctrl + Shift + K`**) on any page, or click the toolbar icon on `chrome://` pages.
+
+### From source (developers)
+
 1. Download the latest `cue-chrome-palette-v*.zip` from the [Releases](https://github.com/rayjosong/cue-chrome-palette/releases) page and unzip it (or clone this repository).
 2. Open `chrome://extensions` in Google Chrome.
 3. Enable **Developer mode**.
 4. Click **Load unpacked** and select the unzipped folder.
-5. Press **`⌘ + Shift + K`** (or **`Ctrl + Shift + K`**) on any page, or click the toolbar icon on `chrome://` pages.
 
 ## Feedback, Issues & Support
 
