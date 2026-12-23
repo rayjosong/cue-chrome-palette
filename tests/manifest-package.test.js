@@ -84,19 +84,19 @@ test("manifest.json referenced extension entry files exist on disk and are non-e
   assertNonEmptyFile("popup.html", "popup.html fallback");
   assertNonEmptyFile(manifest.options_page, "options_page");
 
-  assert.ok(
-    Array.isArray(manifest.content_scripts) && manifest.content_scripts.length > 0,
-    "content_scripts must be a non-empty array"
+  // ADR 0001: no always-on content script and no host permissions. content.js
+  // is injected on demand via scripting + activeTab when the user invokes Cue.
+  assert.equal(
+    manifest.content_scripts,
+    undefined,
+    "content_scripts must be omitted so no script is resident on any page"
   );
-  for (const [idx, entry] of manifest.content_scripts.entries()) {
-    assert.ok(
-      Array.isArray(entry.js) && entry.js.length > 0,
-      `content_scripts[${idx}].js must be a non-empty array`
-    );
-    for (const file of entry.js) {
-      assertNonEmptyFile(file, `content_scripts[${idx}].js`);
-    }
-  }
+  assert.equal(
+    manifest.host_permissions,
+    undefined,
+    "host_permissions must be omitted; activeTab covers on-demand injection"
+  );
+  assertNonEmptyFile("content.js", "content.js on-demand injection target");
 
   assert.ok(
     Array.isArray(manifest.web_accessible_resources) && manifest.web_accessible_resources.length > 0,

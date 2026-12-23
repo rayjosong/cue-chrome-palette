@@ -256,7 +256,10 @@ function createContentHarness() {
 
 test("manifest.json exposes only palette-frame.html with use_dynamic_url: true", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8"));
-  assert.deepEqual(manifest.content_scripts[0].js, ["content.js"]);
+  // ADR 0001: content.js is injected on demand (scripting + activeTab),
+  // never declared as an always-on content script.
+  assert.equal(manifest.content_scripts, undefined);
+  assert.equal(manifest.host_permissions, undefined);
   assert.equal(manifest.web_accessible_resources.length, 1);
   assert.deepEqual(manifest.web_accessible_resources[0].resources, ["palette-frame.html"]);
   assert.equal(manifest.web_accessible_resources[0].use_dynamic_url, true);
